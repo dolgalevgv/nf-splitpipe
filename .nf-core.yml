@@ -1,0 +1,5 @@
+repository_type: pipeline
+nf_core_version: 3.5.1
+template:
+  name: splitpipe
+  description: Parse Biosciences split-pipe with per-village genetic demultiplexing

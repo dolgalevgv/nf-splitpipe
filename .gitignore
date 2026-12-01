@@ -1,0 +1,9 @@
+# Nextflow
+work/
+.nextflow/
+.nextflow.log*
+results/
+
+# Proprietary Parse Biosciences software: vendor source and the image built from it
+containers/*
+*.sif
