@@ -1,0 +1,44 @@
+process MAKE_ANNDATA {
+    tag "${species.join('+')}"
+    label 'process_medium'
+    label 'process_high_memory'
+
+    conda "${moduleDir}/environment.yml"
+    container "${workflow.containerEngine in ['singularity', 'apptainer']
+        ? 'oras://community.wave.seqera.io/library/python_anndata_pandas_scipy:206a2499085efaf5'
+        : 'community.wave.seqera.io/library/python_anndata_pandas_scipy:dc7de30d9066ff8c'}"
+
+    input:
+    path comb                   // split-pipe comb output dir
+    path samples                // --samples sheet
+    path donors                 // --donors sheet, or []
+    path groups                 // donor groups table
+    path cells                  // cells.tsv
+    path assignments            // Demuxalot <group>.assignments.tsv, or []
+    val species                 // genome species names
+
+    output:
+    path '*.h5ad',               emit: h5ad
+    path 'donor_counts.tsv',     emit: donor_counts
+    path 'donor_counts_mqc.tsv', emit: mqc
+    tuple val("${task.process}"), val('anndata'), eval("python -c 'import anndata; print(anndata.__version__)'"), topic: versions, emit: versions_anndata
+
+    script:
+    def donors_arg = donors ? "--donors ${donors}" : ''
+    def assignments_arg = assignments ? "--assignments ${assignments}" : ''
+    """
+    make_anndata.py \\
+        --comb ${comb} \\
+        --samples ${samples} \\
+        --groups ${groups} \\
+        --cells ${cells} \\
+        --species ${species.join(' ')} \\
+        ${donors_arg} \\
+        ${assignments_arg}
+    """
+
+    stub:
+    """
+    touch ${species.collect { sp -> "${sp}.h5ad" }.join(' ')} donor_counts.tsv donor_counts_mqc.tsv
+    """
+}

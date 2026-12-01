@@ -1,0 +1,5 @@
+sample,wells,donors,village,condition
+V1_ctrl,A1-A6,D01;D02;astro1,V1,ctrl
+V1_treat,A7-A12,D01;D02;astro1,V1,treat
+V2_ctrl,B1:C3,D03;D04;astro1,V2,ctrl
+V2_treat,B4:C6,D03;D04;astro1,V2,treat

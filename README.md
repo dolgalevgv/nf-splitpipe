@@ -1,0 +1,141 @@
+# nf-splitpipe
+
+Parse Biosciences **split-pipe** on one or more species (e.g. human + mouse), followed by
+**genetic demultiplexing per donor group** with Demuxalot. The pipeline stops at raw-count AnnData
+objects plus QC; clustering, annotation and DGE happen downstream.
+
+```
+genomes ─► split-pipe mkref ─┐
+libraries ─► split-pipe all (one job per library) ─► split-pipe comb ─► cell table (sample, species, donor group)
+                                     │                                        │
+vcf ─► filter ─► [liftover] ─► species contig names ─► gene bodies           │
+                                     │                                        ▼
+                                     └─► split BAM by donor group ─► merge libraries
+                                         donor-group SNPs ─────────► Demuxalot (groups with >1 donor of a species)
+                                                                              │
+                          <species>.h5ad / donor counts (single-donor groups assigned directly) ◄┘ ─► MultiQC
+```
+
+## Usage
+
+```bash
+nextflow run . -profile apptainer,slurm \
+    --libraries libraries.csv --genomes genomes.csv --samples samples.csv --donors donors.csv \
+    --vcf cohort.hg19.vcf.gz --vcf_fasta hg19.fa --vcf_chain GRCh37_to_GRCh38.chain.gz \
+    --donor_group village \
+    --outdir results
+```
+
+Adjust `process.resourceLimits` in [conf/base.config](conf/base.config) to your nodes. The split-pipe
+reference is built in every run; reuse it with `-resume`. All sheets are checked at launch, before
+any job is submitted.
+
+## Inputs
+
+All sheets are CSV files with a header row. Examples are in [assets/](assets/).
+
+### `--libraries`: FASTQs per library
+
+| Column | |
+|---|---|
+| `library` | library (sublibrary) name. Repeat it on several rows for several FASTQ pairs (lanes) |
+| `fastq_1` | R1 FASTQ |
+| `fastq_2` | R2 FASTQ, optional: derived from `fastq_1` by replacing the last `_R1` before `_001` / the extension (`x_R1_001.fastq.gz` -> `x_R2_001.fastq.gz`). The run stops if that file does not exist |
+
+Libraries are sorted by name. The position in that order is `N` in split-pipe's combined cell IDs
+(`<barcode>__s<N>`); the cell metadata also carries the `library` name, so the suffix never needs decoding.
+At least two libraries are needed (split-pipe `comb`).
+
+### `--genomes`: alignment references
+
+| Column | |
+|---|---|
+| `species` | species name, used as the split-pipe genome name. With several genomes, split-pipe prefixes every contig with it (`human_1`) |
+| `fasta` | genome FASTA, uncompressed or bgzipped (bcftools needs random access for the demultiplexed species) |
+| `gtf` | annotation |
+
+### `--donors`: donors and their metadata (optional)
+
+| Column | |
+|---|---|
+| `donor` | donor name |
+| `species` | one of the `--genomes` species |
+| `vcf_id` | sample ID in the VCF, optional (default: `donor`) |
+| any other | donor-level metadata, added to the cell metadata of the cells assigned to the donor |
+
+Donors without genotypes (e.g. a mouse astrocyte batch) can be listed too: when a sample has a single
+donor of a species, its cells of that species are assigned to that donor directly.
+
+### `--samples`: round-1 wells per sample
+
+| Column | |
+|---|---|
+| `sample` | sample name (split-pipe sample) |
+| `wells` | round-1 wells, see below |
+| `donors` | donors in the sample, separated by `;` (optional) |
+| any other | sample-level covariates, added to the cell metadata |
+
+**Wells** follow split-pipe's syntax, with `;` instead of `,` between blocks:
+
+| Spec | Wells |
+|---|---|
+| `A5` | a single well |
+| `A1-A6` | a range **in row order**: `A1-B6` is A1..A12 plus B1..B6, not a block |
+| `A1:B6` | a **rectangle**: A1..A6 plus B1..B6 |
+| `A1-A6;B2;C1:D3` | several blocks |
+
+### Donor groups
+
+Samples that are demultiplexed together form a donor group:
+
+- `--donor_group <column>`: samples with the same value in that `--samples` column (e.g. `village`).
+  All samples of a group must list the same donors; the run stops otherwise.
+- default: samples with identical donor lists, named `group1`, `group2`, ... in order of appearance.
+
+Within a group, each species is handled separately: several donors -> Demuxalot; one donor -> direct
+assignment. Genetic demultiplexing needs `--vcf` and works for one species per run.
+
+### Genotypes
+
+| Param | |
+|---|---|
+| `--vcf` | donor genotypes (one VCF with all donors; other samples are allowed and dropped first) |
+| `--vcf_fasta`, `--vcf_chain` | given together: the VCF is lifted over from that build to the `--genomes` build of the demultiplexed species |
+| `--genotype_filter` | bcftools expression applied first (default `INFO/R2>=0.8`; biallelic SNVs only) |
+| `--genotype_min_gp` | a donor's genotype is set to missing when its highest genotype probability (`FORMAT/GP`) is below this (default `0.9`; `0` disables). Sites where any donor of a group is missing are left out of that group's SNP set. Skipped with a warning if the VCF has no `GP` |
+
+Contig names of the VCF, chain and FASTAs are matched automatically (`chr` added/stripped, `chrM` <-> `MT`).
+
+The VCF is cut down to the donors of the demultiplexed groups (the run stops if a `vcf_id` is missing),
+and only `GT` is kept after masking (Demuxalot reads nothing else). Sites where all called donors share a
+genotype are dropped before liftover, since they cannot separate donors in any group.
+
+### Names
+
+Sample, donor, species and donor-group names must not contain `+`, `__`, `;`, `,` or spaces.
+Columns of `--samples` and `--donors` must not clash with each other or with columns written by the
+pipeline (`sample`, `species`, `library`, `donor`, `donor_group`, `demux_*`, split-pipe count and barcode columns).
+
+## Outputs
+
+| Path | Content |
+|---|---|
+| `reference/`, `splitpipe/sublibraries/`, `splitpipe/combined/` | split-pipe output |
+| `genotypes/` | genotypes in split-pipe contig names with site counts per step; `donor_groups/` SNP sets per group |
+| `demux/cells.tsv` | all cells: sample, species, library, donor group, demux flag |
+| `demux/<donor_group>/` | Demuxalot assignments, posteriors, refined genotypes |
+| `anndata/<species>.h5ad` | cells × genes of each species, raw counts. `obs`: split-pipe metadata, `library`, sample covariates, `donor_group`, `donor` (name / `doublet` / `unassigned` / empty), donor metadata, `demux_status`, `demux_best_guess`, `demux_posterior`. Doublets and unassigned cells are flagged, not removed; species multiplets are left out |
+| `anndata/donor_counts.tsv` | cells per (sample, species) × donor |
+| `multiqc/`, `pipeline_info/` | MultiQC report, software versions, execution reports |
+
+## Containers
+
+- split-pipe: local Apptainer image (proprietary).
+- Everything else: Seqera Containers / nf-core module images, pulled automatically.
+
+## Layout (nf-core style)
+
+`main.nf` (reads and checks the sheets with [subworkflows/local/utils_inputs](subworkflows/local/utils_inputs/main.nf))
+→ `workflows/splitpipe.nf` → `subworkflows/local/demux_donors` → `modules/{local,nf-core}`.
+Tool arguments and publishing live in [conf/modules.config](conf/modules.config); versions are
+collected from the `versions` topic into `pipeline_info/software_versions_mqc_versions.yml`.

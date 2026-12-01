@@ -1,0 +1,5 @@
+report_comment: >
+  nf-splitpipe: split-pipe (combined human + mouse) with per-village donor demultiplexing.
+sp:
+  star:
+    fn: "*Log.final.out"

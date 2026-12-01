@@ -1,0 +1,3 @@
+species,fasta,gtf
+human,/path/to/Homo_sapiens.GRCh38.dna.primary_assembly.fa,/path/to/Homo_sapiens.GRCh38.115.gtf
+mouse,/path/to/Mus_musculus.GRCm39.dna.primary_assembly.fa,/path/to/Mus_musculus.GRCm39.115.gtf

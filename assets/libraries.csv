@@ -1,0 +1,4 @@
+library,fastq_1,fastq_2
+SL01,/path/to/SL01_S1_L001_R1_001.fastq.gz,
+SL01,/path/to/SL01_S1_L002_R1_001.fastq.gz,
+SL02,/path/to/SL02_S2_L001_R1_001.fastq.gz,/path/to/SL02_S2_L001_R2_001.fastq.gz

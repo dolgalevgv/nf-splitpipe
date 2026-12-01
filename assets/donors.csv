@@ -1,0 +1,6 @@
+donor,species,vcf_id,sex
+D01,human,,F
+D02,human,,M
+D03,human,SAMPLE_0042,F
+D04,human,,M
+astro1,mouse,,
