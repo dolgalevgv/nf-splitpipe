@@ -7,7 +7,7 @@ process BCFTOOLS_DONORSNPS {
 
     conda "${moduleDir}/environment.yml"
     container "${workflow.containerEngine in ['singularity', 'apptainer']
-        ? 'oras://community.wave.seqera.io/library/bcftools_bcftools-liftover-plugin:1.22--af2d18c55c7f30da'
+        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/a0/a08933da914fc6b3650dbe842d7c2e4d95155d9a57a8c49c3756ad7248b7fc2c/data'
         : 'community.wave.seqera.io/library/bcftools_bcftools-liftover-plugin:1.22--cfe0fc346e84b7b3'}"
 
     input:
