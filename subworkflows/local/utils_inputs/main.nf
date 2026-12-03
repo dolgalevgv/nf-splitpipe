@@ -18,6 +18,9 @@ def checkName(name, what) {
 }
 
 def readSheet(path, required, sheet) {
+    if (!path) {
+        error("${sheet} is required")
+    }
     def rows = file(path, checkIfExists: true).splitCsv(header: true, strip: true)
     if (!rows) {
         error("${sheet}: no rows in ${path}")
