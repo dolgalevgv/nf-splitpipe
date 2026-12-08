@@ -4,7 +4,7 @@ process DEMUXALOT {
 
     conda "${moduleDir}/environment.yml"
     container "${workflow.containerEngine in ['singularity', 'apptainer']
-        ? 'oras://community.wave.seqera.io/library/python_pysam_pandas_numpy_pruned:423ff2b671205930'
+        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/81/81ca08eb004e43479ddf0321d41a2f50b438d1d3957b4144571e8e70b0d27cef/data'
         : 'community.wave.seqera.io/library/python_pysam_pandas_numpy_pruned:c4efe27607814033'}"
 
     input:

@@ -10,6 +10,6 @@ dependencies:
   - conda-forge::scipy=1.15.2
   - conda-forge::joblib=1.5.1
   - conda-forge::pyarrow=20.0.0
-  - pip
+  - pip=26.3
   - pip:
       - demuxalot==0.4.3
