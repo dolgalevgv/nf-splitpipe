@@ -3,7 +3,7 @@ process MAKE_CELL_TABLE {
 
     conda "${moduleDir}/environment.yml"
     container "${workflow.containerEngine in ['singularity', 'apptainer']
-        ? 'oras://community.wave.seqera.io/library/python_anndata_pandas_scipy:206a2499085efaf5'
+        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/b5/b56d90ee54d4885e68071cfd91a1a5ed88b7f78ffcefd2c5023cf7af1c28c6b7/data'
         : 'community.wave.seqera.io/library/python_anndata_pandas_scipy:dc7de30d9066ff8c'}"
 
     input:
