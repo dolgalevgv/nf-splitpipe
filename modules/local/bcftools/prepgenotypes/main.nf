@@ -23,7 +23,7 @@ process BCFTOOLS_PREPGENOTYPES {
     val vcf_ids                          // donors of all demultiplexed groups; the VCF is cut down to these
     tuple path(src_fasta), path(chain)   // VCF build FASTA + chain to the alignment build; [] [] = no liftover
     path dst_fasta                       // alignment FASTA of the demultiplexed species
-    path genome_dir                      // split-pipe genome: process/genes.gtf in BAM contig names
+    path genome_dir                      // split-pipe genome: process/genes.gtf.gz in BAM contig names
     val filter                           // bcftools expression, e.g. 'INFO/R2>=0.8'
     val min_gp                           // genotypes with max(GP) below this are set to missing; 0 or null = off
     val contig_prefix                    // split-pipe contig prefix, e.g. 'human_' ('' with a single genome)
@@ -51,9 +51,10 @@ process BCFTOOLS_PREPGENOTYPES {
                if (n != "") print c "\\t" n }' "\$1" -
     }
 
-    # Gene bodies in BAM contig names
-    awk -F'\\t' -v p='${contig_prefix}' '\$3 == "gene" && (p == "" || index(\$1, p) == 1) { print \$1 "\\t" \$4 "\\t" \$5 }' \\
-        ${genome_dir}/process/genes.gtf > genes.tsv
+    # Gene bodies in BAM contig names (mkref gzips its processed GTF)
+    bgzip -dc ${genome_dir}/process/genes.gtf.gz \\
+        | awk -F'\\t' -v p='${contig_prefix}' '\$3 == "gene" && (p == "" || index(\$1, p) == 1) { print \$1 "\\t" \$4 "\\t" \$5 }' \\
+        > genes.tsv
 
     # 1. this run's donors, quality filter, low-confidence genotypes -> missing, GT only,
     #    then drop sites where all called donors share a genotype (uninformative in every group)

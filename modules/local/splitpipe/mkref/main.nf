@@ -29,6 +29,6 @@ process SPLITPIPE_MKREF {
     stub:
     """
     mkdir -p genome/process
-    touch genome/process/genes.gtf
+    touch genome/process/genes.gtf.gz
     """
 }
