@@ -37,7 +37,8 @@ def main():
     barcodes = cells.loc[(cells["donor_group"] == args.group) & (cells["demux"] == "True"), "cell_id"]
     barcode_handler = BarcodeHandler(barcodes, tag="CB")
 
-    donors = list(pysam.VariantFile(args.vcf).header.samples)
+    # Demuxalot requires sorted names; add_vcf matches VCF samples by name
+    donors = sorted(pysam.VariantFile(args.vcf).header.samples)
     genotypes = ProbabilisticGenotypes(genotype_names=donors)
     genotypes.add_vcf(args.vcf, prior_strength=args.genotype_prior_strength)
     print(f"{args.group}: {len(barcodes)} cells, {len(donors)} donors, {genotypes.n_variants} variants")
