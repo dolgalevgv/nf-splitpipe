@@ -15,6 +15,7 @@ process DEMUXALOT {
     tuple val(meta), path("${meta.id}.assignments.tsv"), emit: assignments
     tuple val(meta), path("${meta.id}.posteriors.tsv.gz"), emit: posteriors
     tuple val(meta), path("${meta.id}.refined_genotypes.parquet"), emit: genotypes
+    tuple val(meta), path("${meta.id}.snp_counts.tsv"), emit: snp_counts
     tuple val("${task.process}"), val('demuxalot'), eval("python -c 'import demuxalot; print(demuxalot.__version__)'"), topic: versions, emit: versions_demuxalot
 
     script:
@@ -34,5 +35,6 @@ process DEMUXALOT {
     printf 'cell_id\\tdonor_group\\tdonor\\tstatus\\tbest_guess\\tposterior\\n' > ${meta.id}.assignments.tsv
     touch ${meta.id}.posteriors.tsv.gz
     touch ${meta.id}.refined_genotypes.parquet
+    printf 'cell_id\\tsnp_umis\\tsnps\\n' > ${meta.id}.snp_counts.tsv
     """
 }

@@ -4,7 +4,8 @@
   <species>.h5ad    cells of that species x genes of that species, one file per genome.
                     obs: split-pipe metadata, library, sample covariates, donor_group, donor,
                     donor metadata and Demuxalot results (demux_*). Species multiplets are left out.
-  donor_counts.tsv / donor_counts_mqc.tsv    cells per (sample, species) x donor
+  cell_metadata.tsv.gz   obs of all cells, species multiplets included (input of the QC report)
+  donor_counts.tsv       cells per (sample, species) x donor
 
 donor values: donor name | doublet | unassigned (Demuxalot) | empty (no donors for that sample/species)
 """
@@ -91,13 +92,9 @@ def main():
         print(f"{species}: {sub.n_obs} cells x {sub.n_vars} genes")
     print(f"species multiplets left out: {int((~obs['species'].isin(args.species)).sum())}")
 
+    obs.to_csv("cell_metadata.tsv.gz", sep="\t", index_label="cell_id")
     counts = pd.crosstab([obs["sample"], obs["species"]], obs["donor"].replace("", "none"))
     counts.to_csv("donor_counts.tsv", sep="\t")
-    flat = counts.copy()
-    flat.index = [f"{s} ({sp})" for s, sp in flat.index]
-    with open("donor_counts_mqc.tsv", "w") as fh:
-        fh.write("# id: 'donor_counts'\n# section_name: 'Cells per donor'\n# plot_type: 'table'\n")
-        flat.to_csv(fh, sep="\t", index_label="sample")
 
 
 if __name__ == "__main__":

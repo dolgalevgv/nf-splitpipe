@@ -10,14 +10,43 @@ Outputs:
                                   status: singlet | doublet | unassigned (posterior < --min-posterior)
   <group>.posteriors.tsv.gz      full posterior matrix (cells x donors and donor pairs)
   <group>.refined_genotypes.parquet
+  <group>.snp_counts.tsv          cell_id, snp_umis (UMIs covering >= 1 SNP), snps (distinct SNPs covered)
 """
 import argparse
 import functools
 
+import numpy as np
 import pandas as pd
 import pysam
 from demuxalot import BarcodeHandler, Demultiplexer, ProbabilisticGenotypes, count_snps
 from demuxalot.cellranger_specific import parse_read
+
+
+def snp_counts(snps, barcode_handler, barcodes) -> pd.DataFrame:
+    """Per cell: UMIs with at least one SNP call, and distinct SNP positions covered."""
+    parts = []
+    for chrom, calls in snps.items():
+        molecules = calls.molecules[: calls.n_molecules]
+        snp_calls = calls.snp_calls[: calls.n_snp_calls]
+        parts.append(pd.DataFrame({
+            "cb": molecules["compressed_cb"][snp_calls["molecule_index"]],
+            "umi": snp_calls["molecule_index"],
+            "chrom": chrom,
+            "pos": snp_calls["snp_position"],
+        }))
+    calls = pd.concat(parts) if parts else pd.DataFrame(columns=["cb", "umi", "chrom", "pos"])
+    # molecule indexes are per chromosome
+    per_cell = pd.DataFrame({
+        "snp_umis": calls[["cb", "chrom", "umi"]].drop_duplicates().groupby("cb").size(),
+        "snps": calls[["cb", "chrom", "pos"]].drop_duplicates().groupby("cb").size(),
+    })
+    per_cell.index = [barcode_handler.ordered_barcodes[int(i)] for i in per_cell.index]
+    return (
+        per_cell.reindex(sorted(barcodes), fill_value=0)
+        .astype(np.int64)
+        .rename_axis("cell_id")
+        .reset_index()
+    )
 
 
 def main():
@@ -50,6 +79,8 @@ def main():
         joblib_n_jobs=args.threads,
         parse_read=functools.partial(parse_read, umi_tag=args.umi_tag),
     )
+
+    snp_counts(snps, barcode_handler, barcodes).to_csv(f"{args.group}.snp_counts.tsv", sep="\t", index=False)
 
     refined, _ = Demultiplexer.learn_genotypes(
         snps, genotypes=genotypes, barcode_handler=barcode_handler, doublet_prior=args.doublet_prior

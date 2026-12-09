@@ -10,6 +10,7 @@ include { MAKE_CELL_TABLE        } from '../modules/local/celltable'
 include { BCFTOOLS_PREPGENOTYPES } from '../modules/local/bcftools/prepgenotypes'
 include { DEMUX_DONORS           } from '../subworkflows/local/demux_donors'
 include { MAKE_ANNDATA           } from '../modules/local/anndata'
+include { MAKE_QC_REPORT         } from '../modules/local/qcreport'
 include { MULTIQC                } from '../modules/nf-core/multiqc'
 
 workflow SPLITPIPE {
@@ -45,6 +46,7 @@ workflow SPLITPIPE {
     // Genetic demultiplexing (only if some donor group has several donors of a species)
     //
     def ch_assignments = channel.empty()
+    def ch_snp_counts  = channel.empty()
     if (demux_species) {
         BCFTOOLS_PREPGENOTYPES(
             ch_vcf,
@@ -64,6 +66,7 @@ workflow SPLITPIPE {
             contig_prefix,
         )
         ch_assignments = DEMUX_DONORS.out.assignments
+        ch_snp_counts  = DEMUX_DONORS.out.snp_counts
     }
 
     //
@@ -79,6 +82,14 @@ workflow SPLITPIPE {
         species,
     )
 
+    MAKE_QC_REPORT(
+        SPLITPIPE_COMB.out.outdir,
+        MAKE_ANNDATA.out.cell_metadata,
+        ch_groups,
+        ch_snp_counts.map { _meta, tsv -> tsv }.collect().ifEmpty([]),
+        species,
+    )
+
     //
     // Software versions (from the `versions` topic) + MultiQC
     //
@@ -91,7 +102,7 @@ workflow SPLITPIPE {
         .collectFile(name: 'software_versions_mqc_versions.yml', storeDir: "${params.outdir}/pipeline_info", newLine: true)
 
     ch_multiqc_files = SPLITPIPE_ALL.out.star_log
-        .mix(MAKE_ANNDATA.out.mqc, ch_versions_yml)
+        .mix(MAKE_QC_REPORT.out.mqc.flatten(), ch_versions_yml)
         .collect()
 
     MULTIQC(ch_multiqc_files.map { files -> [[id: 'multiqc'], files, [file(params.multiqc_config)], [], [], []] })

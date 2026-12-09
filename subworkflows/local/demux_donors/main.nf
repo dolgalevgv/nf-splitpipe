@@ -39,4 +39,5 @@ workflow DEMUX_DONORS {
     emit:
     assignments = DEMUXALOT.out.assignments     // [ meta(id: donor_group), assignments.tsv ]
     posteriors  = DEMUXALOT.out.posteriors
+    snp_counts  = DEMUXALOT.out.snp_counts      // [ meta(id: donor_group), snp_counts.tsv ]
 }

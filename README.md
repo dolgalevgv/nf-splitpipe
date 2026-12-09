@@ -123,10 +123,27 @@ pipeline (`sample`, `species`, `library`, `donor`, `donor_group`, `demux_*`, spl
 | `reference/`, `splitpipe/sublibraries/`, `splitpipe/combined/` | split-pipe output |
 | `genotypes/` | genotypes in split-pipe contig names with site counts per step; `donor_groups/` SNP sets per group |
 | `demux/cells.tsv` | all cells: sample, species, library, donor group, demux flag |
-| `demux/<donor_group>/` | Demuxalot assignments, posteriors, refined genotypes |
+| `demux/<donor_group>/` | Demuxalot assignments, posteriors, refined genotypes, SNP coverage per cell (`snp_counts.tsv`: UMIs covering a SNP, distinct SNPs) |
 | `anndata/<species>.h5ad` | cells × genes of each species, raw counts. `obs`: split-pipe metadata, `library`, sample covariates, `donor_group`, `donor` (name / `doublet` / `unassigned` / empty), donor metadata, `demux_status`, `demux_best_guess`, `demux_posterior`. Doublets and unassigned cells are flagged, not removed; species multiplets are left out |
+| `anndata/cell_metadata.tsv.gz` | `obs` of all cells, species multiplets included |
 | `anndata/donor_counts.tsv` | cells per (sample, species) × donor |
-| `multiqc/`, `pipeline_info/` | MultiQC report, software versions, execution reports |
+| `multiqc/`, `pipeline_info/` | MultiQC report (see below), software versions, execution reports |
+
+### MultiQC report
+
+| Section | Content | Source |
+|---|---|---|
+| General statistics | cells, reads, reads per cell, sequencing saturation, median transcripts and genes per cell of each species | `combined/<sample>/report/sample_all_stats.csv` |
+| split-pipe: barcode rank | transcripts per barcode, ranked, one line per sample (log-log) | `combined/<sample>/report/tscp_counts.csv` |
+| split-pipe: saturation | median transcripts / genes per cell when subsampling reads, per species; one curve per sample and sublibrary, a sample's curves share its colour | `combined/<sample>/report/{tscp,gene}_counts_subsampled.csv` |
+| split-pipe: cells per well | plate heatmaps for barcoding rounds 1–3, all samples together | `bc{1,2,3}_well` in `cell_metadata.tsv.gz` |
+| STAR | alignment statistics per sublibrary | `barcode_headLog.final.out` |
+| Donor demultiplexing: cells per sample | one bar per sample, ordered by donor group: donors (one hue per donor group, lighter / darker per donor; hover for names), doublets, unassigned, other genomes, species multiplets | `cell_metadata.tsv.gz` |
+| Donor demultiplexing: summary | per sample: cells demultiplexed, % singlets / doublets / unassigned, median posterior, SNP UMIs and SNPs per cell | `cell_metadata.tsv.gz`, `snp_counts.tsv` |
+| Donor demultiplexing: posteriors | distribution of the best posterior per sample | `cell_metadata.tsv.gz` |
+
+The sections are built by [bin/make_qc_report.py](bin/make_qc_report.py) as MultiQC custom content.
+Donor names are not printed on the bars (MultiQC bar plots have no segment labels); hover over a segment.
 
 ## Containers
 

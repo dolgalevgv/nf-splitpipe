@@ -20,7 +20,7 @@ process MAKE_ANNDATA {
     output:
     path '*.h5ad',               emit: h5ad
     path 'donor_counts.tsv',     emit: donor_counts
-    path 'donor_counts_mqc.tsv', emit: mqc
+    path 'cell_metadata.tsv.gz', emit: cell_metadata
     tuple val("${task.process}"), val('anndata'), eval("python -c 'import anndata; print(anndata.__version__)'"), topic: versions, emit: versions_anndata
 
     script:
@@ -39,6 +39,6 @@ process MAKE_ANNDATA {
 
     stub:
     """
-    touch ${species.collect { sp -> "${sp}.h5ad" }.join(' ')} donor_counts.tsv donor_counts_mqc.tsv
+    touch ${species.collect { sp -> "${sp}.h5ad" }.join(' ')} donor_counts.tsv cell_metadata.tsv.gz
     """
 }

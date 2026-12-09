@@ -1,5 +1,15 @@
 report_comment: >
-  nf-splitpipe: split-pipe (combined human + mouse) with per-village donor demultiplexing.
+  nf-splitpipe: Parse Biosciences split-pipe with genetic demultiplexing per donor group.
+
+# split-pipe, then alignment, then demultiplexing (sections come from make_qc_report.py)
+report_section_order:
+  splitpipe:
+    order: 1000
+  star:
+    order: 900
+  demux:
+    order: 800
+
 sp:
   star:
     fn: "*Log.final.out"
