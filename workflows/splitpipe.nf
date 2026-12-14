@@ -47,6 +47,7 @@ workflow SPLITPIPE {
     //
     def ch_assignments = channel.empty()
     def ch_snp_counts  = channel.empty()
+    def ch_vireo       = channel.empty()
     if (demux_species) {
         BCFTOOLS_PREPGENOTYPES(
             ch_vcf,
@@ -64,9 +65,11 @@ workflow SPLITPIPE {
             BCFTOOLS_PREPGENOTYPES.out.vcf,
             ch_demux_groups,
             contig_prefix,
+            params.skip_vireo ? null : params.vireo_extra_donors,
         )
         ch_assignments = DEMUX_DONORS.out.assignments
         ch_snp_counts  = DEMUX_DONORS.out.snp_counts
+        ch_vireo       = DEMUX_DONORS.out.vireo
     }
 
     //
@@ -79,6 +82,7 @@ workflow SPLITPIPE {
         ch_groups,
         MAKE_CELL_TABLE.out.cells,
         ch_assignments.map { _meta, tsv -> tsv }.collect().ifEmpty([]),
+        ch_vireo.map { _meta, tsv -> tsv }.collect().ifEmpty([]),
         species,
     )
 

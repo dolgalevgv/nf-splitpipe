@@ -1,7 +1,7 @@
 # nf-splitpipe
 
 Parse Biosciences **split-pipe** on one or more species (e.g. human + mouse), followed by
-**genetic demultiplexing per donor group** with Demuxalot. The pipeline stops at raw-count AnnData
+**genetic demultiplexing per donor group** with Demuxalot (plus vireo as a second caller). The pipeline stops at raw-count AnnData
 objects plus QC; clustering, annotation and DGE happen downstream.
 
 ```
@@ -12,6 +12,7 @@ vcf ─► filter ─► [liftover] ─► species contig names ─► gene bodi
                                      │                                        ▼
                                      └─► split BAM by donor group ─► merge libraries
                                          donor-group SNPs ─────────► Demuxalot (groups with >1 donor of a species)
+                                                                     └─► [cellsnp-lite ─► vireo, +extra donors]
                                                                               │
                           <species>.h5ad / donor counts (single-donor groups assigned directly) ◄┘ ─► MultiQC
 ```
@@ -104,6 +105,19 @@ assignment. Genetic demultiplexing needs `--vcf` and works for one species per r
 | `--genotype_filter` | bcftools expression applied first (default `INFO/R2>=0.8`; biallelic SNVs only) |
 | `--genotype_min_gp` | a donor's genotype is set to missing when its highest genotype probability (`FORMAT/GP`) is below this (default `0.9`; `0` disables). Sites where any donor of a group is missing are left out of that group's SNP set. Skipped with a warning if the VCF has no `GP` |
 
+### Second caller: vireo
+
+| Param | |
+|---|---|
+| `--skip_vireo` | skip cellsnp-lite + vireo (default `false`) |
+| `--vireo_extra_donors` | donors vireo learns from the data on top of each group's genotyped donors (default `1`) |
+
+For each donor group, cellsnp-lite counts alleles per cell at the group's SNPs and vireo assigns the cells
+to the group's genotyped donors plus `--vireo_extra_donors` donors without genotypes. Cells of a donor
+missing from a group's donor list (or with wrong genotypes) then form an extra donor instead of
+being called doublets or unassigned, as they are with Demuxalot. Demuxalot's calls stay the `donor` column;
+vireo's calls are added as `vireo_*` columns and compared in the MultiQC report.
+
 Contig names of the VCF, chain and FASTAs are matched automatically (`chr` added/stripped, `chrM` <-> `MT`).
 
 The VCF is cut down to the donors of the demultiplexed groups (the run stops if a `vcf_id` is missing),
@@ -114,7 +128,7 @@ genotype are dropped before liftover, since they cannot separate donors in any g
 
 Sample, donor, species and donor-group names must not contain `+`, `__`, `;`, `,` or spaces.
 Columns of `--samples` and `--donors` must not clash with each other or with columns written by the
-pipeline (`sample`, `species`, `library`, `donor`, `donor_group`, `demux_*`, split-pipe count and barcode columns).
+pipeline (`sample`, `species`, `library`, `donor`, `donor_group`, `demux_*`, `vireo_*`, split-pipe count and barcode columns).
 
 ## Outputs
 
@@ -123,8 +137,8 @@ pipeline (`sample`, `species`, `library`, `donor`, `donor_group`, `demux_*`, spl
 | `reference/`, `splitpipe/sublibraries/`, `splitpipe/combined/` | split-pipe output |
 | `genotypes/` | genotypes in split-pipe contig names with site counts per step; `donor_groups/` SNP sets per group |
 | `demux/cells.tsv` | all cells: sample, species, library, donor group, demux flag |
-| `demux/<donor_group>/` | Demuxalot assignments, posteriors, refined genotypes, SNP coverage per cell (`snp_counts.tsv`: UMIs covering a SNP, distinct SNPs) |
-| `anndata/<species>.h5ad` | cells × genes of each species, raw counts. `obs`: split-pipe metadata, `library`, sample covariates, `donor_group`, `donor` (name / `doublet` / `unassigned` / empty), donor metadata, `demux_status`, `demux_best_guess`, `demux_posterior`. Doublets and unassigned cells are flagged, not removed; species multiplets are left out |
+| `demux/<donor_group>/` | Demuxalot assignments, posteriors, refined genotypes, SNP coverage per cell (`snp_counts.tsv`: UMIs covering a SNP, distinct SNPs); `<donor_group>_vireo/`: vireo output (`donor_ids.tsv`, learned genotypes `GT_donors.vireo.vcf.gz`, ...) |
+| `anndata/<species>.h5ad` | cells × genes of each species, raw counts. `obs`: split-pipe metadata, `library`, sample covariates, `donor_group`, `donor` (name / `doublet` / `unassigned` / empty), donor metadata, `demux_status`, `demux_best_guess`, `demux_posterior`; with vireo: `vireo_donor` (name / `extra<N>` / `doublet` / `unassigned`), `vireo_best_singlet`, `vireo_best_doublet`, `vireo_prob_max`, `vireo_prob_doublet`, `vireo_n_vars`. Doublets and unassigned cells are flagged, not removed; species multiplets are left out |
 | `anndata/cell_metadata.tsv.gz` | `obs` of all cells, species multiplets included |
 | `anndata/donor_counts.tsv` | cells per (sample, species) × donor |
 | `multiqc/`, `pipeline_info/` | MultiQC report (see below), software versions, execution reports |
@@ -139,8 +153,11 @@ pipeline (`sample`, `species`, `library`, `donor`, `donor_group`, `demux_*`, spl
 | split-pipe: cells per well | plate heatmaps for barcoding rounds 1–3, all samples together | `bc{1,2,3}_well` in `cell_metadata.tsv.gz` |
 | STAR | alignment statistics per sublibrary | `barcode_headLog.final.out` |
 | Donor demultiplexing: cells per sample | one bar per sample, ordered by donor group: donors (one hue per donor group, lighter / darker per donor; hover for names), doublets, unassigned, other genomes, species multiplets | `cell_metadata.tsv.gz` |
-| Donor demultiplexing: summary | per sample: cells demultiplexed, % singlets / doublets / unassigned, median posterior, SNP UMIs and SNPs per cell | `cell_metadata.tsv.gz`, `snp_counts.tsv` |
+| Donor demultiplexing: cells per sample: vireo | the same with the vireo calls; extra donors in orange | `cell_metadata.tsv.gz` |
+| Donor demultiplexing: Demuxalot vs vireo | per donor group (buttons): one bar per Demuxalot call (donor, doublet, unassigned), split by the vireo call of the same cells | `cell_metadata.tsv.gz` |
+| Donor demultiplexing: doublet partners | per donor group (buttons): Demuxalot doublets per donor, split by the other donor of the pair. One donor in most pairs points to a problem with that donor or a missing donor | `cell_metadata.tsv.gz` |
 | Donor demultiplexing: posteriors | distribution of the best posterior per sample | `cell_metadata.tsv.gz` |
+| Donor demultiplexing: summary | per sample: cells demultiplexed, % singlets / doublets / unassigned, median posterior, SNP UMIs and SNPs per cell; with vireo: % singlets / doublets / extra donors, agreement with Demuxalot | `cell_metadata.tsv.gz`, `snp_counts.tsv` |
 
 The sections are built by [bin/make_qc_report.py](bin/make_qc_report.py) as MultiQC custom content.
 Donor names are not printed on the bars (MultiQC bar plots have no segment labels); hover over a segment.

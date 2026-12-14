@@ -4,7 +4,7 @@ process SPLIT_BAM_BY_GROUP {
 
     conda "${moduleDir}/environment.yml"
     container "${workflow.containerEngine in ['singularity', 'apptainer']
-        ? 'oras://community.wave.seqera.io/library/python_pysam_samtools:bd2ed9c045ff73a8'
+        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/46/469b47b5ffb99a7e8f259abe64799a2581b63bdabd969b66614be91b9cf660ed/data'
         : 'community.wave.seqera.io/library/python_pysam_samtools:f6f1141a4141524e'}"
 
     input:

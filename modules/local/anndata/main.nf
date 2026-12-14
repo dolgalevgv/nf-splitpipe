@@ -15,6 +15,7 @@ process MAKE_ANNDATA {
     path groups                 // donor groups table
     path cells                  // cells.tsv
     path assignments            // Demuxalot <group>.assignments.tsv, or []
+    path vireo                  // vireo <group>.vireo_donor_ids.tsv, or []
     val species                 // genome species names
 
     output:
@@ -26,6 +27,7 @@ process MAKE_ANNDATA {
     script:
     def donors_arg = donors ? "--donors ${donors}" : ''
     def assignments_arg = assignments ? "--assignments ${assignments}" : ''
+    def vireo_arg = vireo ? "--vireo ${vireo}" : ''
     """
     make_anndata.py \\
         --comb ${comb} \\
@@ -34,7 +36,8 @@ process MAKE_ANNDATA {
         --cells ${cells} \\
         --species ${species.join(' ')} \\
         ${donors_arg} \\
-        ${assignments_arg}
+        ${assignments_arg} \\
+        ${vireo_arg}
     """
 
     stub:

@@ -1,0 +1,7 @@
+---
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconda::vireosnp=0.5.10
+  - conda-forge::gzip

@@ -3,11 +3,13 @@
 
   <species>.h5ad    cells of that species x genes of that species, one file per genome.
                     obs: split-pipe metadata, library, sample covariates, donor_group, donor,
-                    donor metadata and Demuxalot results (demux_*). Species multiplets are left out.
+                    donor metadata, Demuxalot results (demux_*) and vireo results (vireo_*, if run).
+                    Species multiplets are left out.
   cell_metadata.tsv.gz   obs of all cells, species multiplets included (input of the QC report)
   donor_counts.tsv       cells per (sample, species) x donor
 
 donor values: donor name | doublet | unassigned (Demuxalot) | empty (no donors for that sample/species)
+vireo_donor:  donor name | extra<N> (donor learned from the data, not in the group's genotypes) | doublet | unassigned
 """
 import argparse
 from pathlib import Path
@@ -37,6 +39,28 @@ def add_columns(obs: pd.DataFrame, table: pd.DataFrame, key: str, what: str) -> 
         obs[col] = obs[key].map(table[col])
 
 
+def add_vireo(obs: pd.DataFrame, files: list, vcf_to_donor: dict) -> None:
+    """vireo calls -> vireo_* columns; donors vireo learned on top of the genotyped ones -> extra1, extra2, ..."""
+    calls = []
+    for f in files:
+        df = pd.read_csv(f, sep="\t", dtype={"donor_id": str, "best_singlet": str, "best_doublet": str})
+        # vireo names the extra donors donor<k>, k counting on from the genotyped donors
+        labels = pd.concat([df["best_singlet"], df["best_doublet"].str.split(",").explode()]).dropna().unique()
+        extra = sorted((x for x in labels if x not in vcf_to_donor), key=lambda x: int(x[5:]) if x[5:].isdigit() else 0)
+        names = {**vcf_to_donor, **{x: f"extra{i + 1}" for i, x in enumerate(extra)}}
+        df["donor_id"] = df["donor_id"].map(lambda x: names.get(x, x))
+        df["best_singlet"] = df["best_singlet"].map(names)
+        df["best_doublet"] = df["best_doublet"].map(lambda x: "+".join(names[p] for p in x.split(",")) if isinstance(x, str) else "")
+        calls.append(df.set_index("cell"))
+    calls = pd.concat(calls)
+    obs["vireo_donor"] = calls["donor_id"].reindex(obs.index).fillna("")
+    obs["vireo_best_singlet"] = calls["best_singlet"].reindex(obs.index).fillna("")
+    obs["vireo_best_doublet"] = calls["best_doublet"].reindex(obs.index).fillna("")
+    obs["vireo_prob_max"] = calls["prob_max"].reindex(obs.index)
+    obs["vireo_prob_doublet"] = calls["prob_max_doublet"].reindex(obs.index)
+    obs["vireo_n_vars"] = calls["n_vars"].reindex(obs.index)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--comb", required=True)
@@ -45,6 +69,7 @@ def main():
     ap.add_argument("--groups", required=True)
     ap.add_argument("--cells", required=True)
     ap.add_argument("--assignments", nargs="*", default=[])
+    ap.add_argument("--vireo", nargs="*", default=[], help="vireo <group>.vireo_donor_ids.tsv")
     ap.add_argument("--species", required=True, nargs="+", help="genome species names")
     args = ap.parse_args()
 
@@ -83,6 +108,8 @@ def main():
         obs.loc[idx, "demux_status"] = calls.loc[idx, "status"]
         obs["demux_best_guess"] = calls["best_guess"].reindex(obs.index).fillna("")
         obs["demux_posterior"] = calls["posterior"].reindex(obs.index)
+    if args.vireo:
+        add_vireo(obs, args.vireo, vcf_to_donor)
     add_columns(obs, donors.drop(columns=["species", "vcf_id"]), "donor", "Donor")
     adata.obs = obs
 

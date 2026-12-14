@@ -1,6 +1,6 @@
 /*
  * MultiQC sections: split-pipe report figures (general stats, barcode rank, saturation, cells per well)
- * and donor demultiplexing (cells per sample, summary, posteriors)
+ * and donor demultiplexing (cells per sample, summary, posteriors, doublet partners, vireo comparison)
  */
 process MAKE_QC_REPORT {
     label 'process_single'

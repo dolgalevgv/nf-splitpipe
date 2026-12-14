@@ -10,6 +10,8 @@ Donor demultiplexing (from the cell table and Demuxalot):
   cells per sample     donors (one hue per donor group), doublets, unassigned, other genomes, multiplets
   summary table        demultiplexing rates and SNP coverage per sample
   posteriors           distribution of the best posterior per sample
+  doublet partners     per donor group: Demuxalot doublets per donor, split by the other donor
+  vireo (if run)       cells per sample with the vireo calls; Demuxalot vs vireo per donor group
 """
 import argparse
 import colorsys
@@ -23,9 +25,10 @@ import pandas as pd
 SPLITPIPE = {"parent_id": "splitpipe", "parent_name": "split-pipe",
              "parent_description": "Parse Biosciences split-pipe: figures of its own report, all sublibraries combined."}
 DEMUX = {"parent_id": "demux", "parent_name": "Donor demultiplexing",
-         "parent_description": "Genetic demultiplexing with Demuxalot, per donor group."}
+         "parent_description": "Genetic demultiplexing per donor group: Demuxalot (donor calls) and, if run, vireo (second caller)."}
 FIXED_COLORS = {"Doublet": "#525252", "Unassigned": "#bdbdbd", "No donor call": "#e5e5e5", "Species multiplet": "#000000"}
 OTHER_GENOME_COLORS = ["#b8a07e", "#8c7553", "#d9c9a8"]
+EXTRA_COLORS = ["#ff7f00", "#ffb366", "#b35900"]
 
 
 def write(name, content):
@@ -182,46 +185,69 @@ def demux_sections(cells, groups, species, snp_counts, samples):
     sample_group = {s: row.donor_group for row in groups.itertuples() for s in row.samples.split(";")}
     samples = sorted(samples, key=lambda s: (group_order.index(sample_group[s]) if s in sample_group else len(group_order), samples.index(s)))
 
-    categories = {}
+    has_vireo = "vireo_donor" in cells.columns
+    status = cells["demux_status"].fillna("") if "demux_status" in cells.columns else pd.Series("", index=cells.index)
+    demuxed = status.isin(["singlet", "doublet", "unassigned"])
+    group = cells["donor_group"].fillna("").astype(str)
+    vireo = cells["vireo_donor"].fillna("").astype(str) if has_vireo else None
+    # donors vireo learned on top of the genotyped ones, per group
+    group_extra = ({g: sorted(vireo[demuxed & (group == g)].loc[lambda x: x.str.fullmatch(r"extra\d+")].unique(),
+                              key=lambda x: int(x[5:])) for g in group_order} if has_vireo else {})
+
+    # Colours: one hue per donor group, lightness varied per donor; extra donors orange
+    donor_color = {}
     for i, g in enumerate(group_order):
         donors = group_donors.get(g, [])
         hue = (0.58 + i / len(group_order)) % 1
         for j, d in enumerate(donors):
             light = 0.5 if len(donors) == 1 else 0.28 + 0.47 * j / (len(donors) - 1)
-            categories[f"{g}: {d}"] = {"name": f"{g}: {d}", "color": hex_color(hue, 0.65, light)}
+            donor_color[g, d] = hex_color(hue, 0.65, light)
+        for k, x in enumerate(group_extra.get(g, [])):
+            donor_color[g, x] = EXTRA_COLORS[k % len(EXTRA_COLORS)]
+    others = [sp for sp in species if sp != focal]
+    categories = {f"{g}: {d}": {"name": f"{g}: {d}", "color": c} for (g, d), c in donor_color.items()}
     for name in ("Doublet", "Unassigned", "No donor call"):
         categories[name] = {"name": name, "color": FIXED_COLORS[name]}
-    others = [sp for sp in species if sp != focal]
     for k, sp in enumerate(others):
         categories[f"{sp} (other genome)"] = {"name": f"{sp} (other genome)", "color": OTHER_GENOME_COLORS[k % len(OTHER_GENOME_COLORS)]}
     categories["Species multiplet"] = {"name": "Species multiplet", "color": FIXED_COLORS["Species multiplet"]}
 
-    status = cells["demux_status"].fillna("") if "demux_status" in cells.columns else pd.Series("", index=cells.index)
-    donor = cells["donor"].fillna("").astype(str)
-    group = cells["donor_group"].fillna("").astype(str)
-    label = pd.Series("No donor call", index=cells.index)
-    assigned = status.isin(["singlet", "single_donor"])
-    label[assigned] = group[assigned] + ": " + donor[assigned]
-    label[status == "doublet"] = "Doublet"
-    label[status == "unassigned"] = "Unassigned"
-    for sp in others:
-        label[cells["species"] == sp] = f"{sp} (other genome)"
-    label[~cells["species"].isin(species)] = "Species multiplet"
+    def cell_labels(calls):
+        """Bar segment per cell: '<group>: <donor>' | Doublet | Unassigned | No donor call | other genome | multiplet"""
+        label = pd.Series("No donor call", index=cells.index)
+        single = ~calls.isin(["", "doublet", "unassigned"])
+        label[single] = group[single] + ": " + calls[single]
+        label[calls == "doublet"] = "Doublet"
+        label[calls == "unassigned"] = "Unassigned"
+        for sp in others:
+            label[cells["species"] == sp] = f"{sp} (other genome)"
+        label[~cells["species"].isin(species)] = "Species multiplet"
+        return label
 
-    counts = pd.crosstab(cells["sample"], label)
-    bar_data = {s: {c: int(counts.at[s, c]) for c in counts.columns if counts.at[s, c] > 0}
-                for s in samples if s in counts.index}
-    write("demux_cells", {
-        **DEMUX, "id": "demux_cells", "section_name": "Cells per sample",
-        "description": f"{focal} cells by donor (one colour family per donor group; hover for donor names), "
-                       "doublets and unassigned cells, cells of other genomes and species multiplets. "
-                       "Samples are ordered by donor group.",
-        "plot_type": "bargraph",
-        "pconfig": {"id": "demux_cells_plot", "title": "Donor demultiplexing: cells per sample",
-                    "ylab": "Cells", "sort_samples": False},
-        "categories": categories,
-        "data": bar_data,
-    })
+    def cells_bar(name, title, description, label):
+        counts = pd.crosstab(cells["sample"], label)
+        write(name, {
+            **DEMUX, "id": name, "section_name": title, "description": description, "plot_type": "bargraph",
+            "pconfig": {"id": f"{name}_plot", "title": f"Donor demultiplexing: {title.lower()}",
+                        "ylab": "Cells", "sort_samples": False},
+            "categories": {k: v for k, v in categories.items() if k in counts.columns},
+            "data": {s: {c: int(counts.at[s, c]) for c in counts.columns if counts.at[s, c] > 0}
+                     for s in samples if s in counts.index},
+        })
+
+    demuxalot_calls = cells["donor"].fillna("").astype(str).where(status != "", "")
+    demuxalot_calls[status.isin(["doublet", "unassigned"])] = status
+    cells_bar("demux_cells", "Cells per sample",
+              f"{focal} cells by donor (one colour family per donor group; hover for donor names), "
+              "doublets and unassigned cells, cells of other genomes and species multiplets. "
+              "Samples are ordered by donor group.", cell_labels(demuxalot_calls))
+    if has_vireo:
+        # vireo replaces the Demuxalot calls; single-donor groups keep their direct assignment
+        cells_bar("demux_vireo_cells", "Cells per sample: vireo",
+                  f"As above, with the vireo calls for the {focal} cells sent to demultiplexing. Orange: donors vireo "
+                  "learned from the data on top of the group's genotyped donors (extra1, ...). A large extra donor "
+                  "means cells of a donor missing from the group's donor list (or with wrong genotypes).",
+                  cell_labels(demuxalot_calls.where(~demuxed, vireo)))
 
     # Summary table: demultiplexed cells only
     dem = cells[status.isin(["singlet", "doublet", "unassigned"])].copy()
@@ -241,6 +267,14 @@ def demux_sections(cells, groups, species, snp_counts, samples):
         if "snps" in sub.columns:
             row.update(snp_umis=float(sub["snp_umis"].median()), snps_median=float(sub["snps"].median()),
                        snps_mean=float(sub["snps"].mean()))
+        if has_vireo:
+            v = sub["vireo_donor"].fillna("").astype(str)
+            both = (sub["demux_status"] == "singlet") & ~v.isin(["", "doublet", "unassigned"]) & ~v.str.fullmatch(r"extra\d+")
+            row.update(vireo_singlet=100 * (~v.isin(["", "doublet", "unassigned"])).mean(),
+                       vireo_doublet=100 * (v == "doublet").mean(),
+                       vireo_extra=100 * v.str.fullmatch(r"extra\d+").mean())
+            if both.any():
+                row["agreement"] = 100 * (sub.loc[both, "donor"] == v[both]).mean()
         table[s] = row
     pct = dict(suffix="%", min=0, max=100, format="{:,.1f}")
     headers = {
@@ -253,11 +287,18 @@ def demux_sections(cells, groups, species, snp_counts, samples):
         "snp_umis": dict(title="SNP UMIs/cell", description="Median UMIs covering at least one SNP", format="{:,.0f}", scale="Purples"),
         "snps_median": dict(title="SNPs/cell", description="Median distinct SNPs covered per cell", format="{:,.0f}", scale="Purples"),
         "snps_mean": dict(title="Mean SNPs/cell", description="Mean distinct SNPs covered per cell", format="{:,.1f}", scale="Purples"),
+        "vireo_singlet": dict(title="vireo singlets", description="Cells vireo assigns to a donor (extra donors included)", scale="Greens", **pct),
+        "vireo_doublet": dict(title="vireo doublets", scale="Reds", **pct),
+        "vireo_extra": dict(title="Extra donors", description="Cells vireo assigns to donors it learned from the data "
+                            "(not in the group's genotypes)", scale="Oranges", **pct),
+        "agreement": dict(title="Agreement", description="Cells assigned to a genotyped donor by both callers: "
+                          "% with the same donor", scale="RdYlGn", **pct),
     }
     if table:
         write("demux_summary", {
             **DEMUX, "id": "demux_summary", "section_name": "Summary",
-            "description": "Per sample, cells sent to Demuxalot.", "plot_type": "table",
+            "description": "Per sample, cells sent to demultiplexing." + (" vireo columns: second caller." if has_vireo else ""),
+            "plot_type": "table",
             "pconfig": {"id": "demux_summary_table", "title": "Donor demultiplexing: summary", "sort_rows": False},
             "headers": {k: v for k, v in headers.items() if any(k in r for r in table.values())},
             "data": table,
@@ -280,6 +321,65 @@ def demux_sections(cells, groups, species, snp_counts, samples):
             "pconfig": {"id": "demux_posteriors_plot", "title": "Donor demultiplexing: best posterior",
                         "xlab": "Posterior", "ylab": "Cells", "xmin": 0, "xmax": 1, "logswitch": True},
             "data": hist,
+        })
+
+    # Per donor group (one button per group): doublet partners, Demuxalot vs vireo
+    groups_dem = [g for g in group_order if (demuxed & (group == g)).any()]
+    plain = ("doublet", "unassigned", "no call")
+    cats_of = lambda g, names: {n: {"name": n.capitalize() if n in plain else n,
+                                    "color": donor_color.get((g, n), FIXED_COLORS.get(n.capitalize(), "#e5e5e5"))}
+                                for n in names}
+    pairs_data, pairs_cats = [], []
+    best = cells["demux_best_guess"].fillna("").astype(str) if "demux_best_guess" in cells.columns else None
+    for g in groups_dem if best is not None else []:
+        donors = group_donors.get(g, [])
+        pairs = best[(status == "doublet") & (group == g)].str.split("+", regex=False)
+        counts = {d: {} for d in donors}
+        for pair in pairs:
+            if len(pair) == 2:
+                for a_, b_ in (pair, pair[::-1]):
+                    counts.setdefault(a_, {})
+                    counts[a_][b_] = counts[a_].get(b_, 0) + 1
+        pairs_data.append(counts)
+        pairs_cats.append(cats_of(g, donors))
+    if any(any(v for v in d.values()) for d in pairs_data):
+        write("demux_doublet_pairs", {
+            **DEMUX, "id": "demux_doublet_pairs", "section_name": "Doublet partners",
+            "description": "Demuxalot doublets per donor, split by the other donor of the pair (one button per donor "
+                           "group; each doublet counts for both donors). Doublets should spread roughly in proportion "
+                           "to donor sizes; one donor dominating usually means a problem with that donor (genotype "
+                           "quality, sample swap) or a donor missing from the group's donor list.",
+            "plot_type": "bargraph",
+            "pconfig": {"id": "demux_doublet_pairs_plot", "title": "Donor demultiplexing: doublet partners",
+                        "ylab": "Doublets", "sort_samples": False,
+                        "data_labels": [{"name": g, "ylab": "Doublets"} for g in groups_dem]},
+            "categories": pairs_cats,
+            "data": pairs_data,
+        })
+
+    if has_vireo:
+        agree_data, agree_cats = [], []
+        for g in groups_dem:
+            sub = demuxed & (group == g)
+            rows = demuxalot_calls[sub]
+            cols = vireo[sub].replace("", "no call")
+            order = group_donors.get(g, []) + ["doublet", "unassigned"]
+            tab = pd.crosstab(rows, cols)
+            agree_data.append({r.capitalize() if r in ("doublet", "unassigned") else r:
+                               {c: int(tab.at[r, c]) for c in tab.columns if tab.at[r, c] > 0}
+                               for r in order if r in tab.index})
+            agree_cats.append(cats_of(g, group_donors.get(g, []) + group_extra.get(g, []) + ["doublet", "unassigned", "no call"]))
+        write("demux_vireo_agreement", {
+            **DEMUX, "id": "demux_vireo_agreement", "section_name": "Demuxalot vs vireo",
+            "description": "One bar per Demuxalot call, split by the vireo call of the same cells (one button per "
+                           "donor group). Agreement: each donor bar in its own colour. Orange segments: cells vireo "
+                           "gives to an extra donor learned from the data.",
+            "plot_type": "bargraph",
+            "pconfig": {"id": "demux_vireo_agreement_plot", "title": "Donor demultiplexing: Demuxalot vs vireo",
+                        "ylab": "Cells", "sort_samples": False,
+                        "data_labels": [{"name": g, "ylab": "Cells"} for g in groups_dem]},
+            "categories": agree_cats,
+            "data": agree_data,
         })
 
 
